@@ -1,7 +1,7 @@
 "use client";
 // beui.dev/components/motion/dock
 
-import { motion, useReducedMotion } from "motion/react";
+import { m, useReducedMotion } from "motion/react";
 import {
   createContext,
   useContext,
@@ -69,7 +69,7 @@ export function DockItem({
   const pillLayoutId = dock?.pillLayoutId ?? "dock-pill";
 
   const pill = active ? (
-    <motion.span
+    <m.span
       layoutId={pillLayoutId}
       transition={reduce ? { duration: 0 } : SPRING_LAYOUT}
       className="absolute inset-0.5 -z-10 rounded-xl bg-primary/5"

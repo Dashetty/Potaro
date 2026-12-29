@@ -3,7 +3,7 @@
 
 import {
   AnimatePresence,
-  motion,
+  m,
   useReducedMotion,
 } from "motion/react";
 import { type ReactNode, useEffect } from "react";
@@ -54,7 +54,7 @@ export function MorphingModal({
       {open ? (
         <PresenceGate key="backdrop">
           {({ gate }) => (
-            <motion.button
+            <m.button
               type="button"
               aria-label="Close modal"
               initial={{ opacity: 0 }}
@@ -85,7 +85,7 @@ export function MorphingModal({
                   : "items-center",
               )}
             >
-              <motion.div
+              <m.div
                 key="panel"
                 layout
                 initial={{ opacity: 0, y: enterY, scale: enterScale }}
@@ -103,9 +103,9 @@ export function MorphingModal({
                   className,
                 )}
               >
-                <motion.div layout="position" className="p-5">
+                <m.div layout="position" className="p-5">
                   <AnimatePresence mode="popLayout" initial={false}>
-                    <motion.div
+                    <m.div
                       key={viewId}
                       initial={
                         reduce
@@ -156,10 +156,10 @@ export function MorphingModal({
                       }
                     >
                       {children}
-                    </motion.div>
+                    </m.div>
                   </AnimatePresence>
-                </motion.div>
-              </motion.div>
+                </m.div>
+              </m.div>
             </div>
           )}
         </PresenceGate>

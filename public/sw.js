@@ -14,7 +14,7 @@
  * — clears it via CLEAR_PAGES, so bookmarks do not linger in Cache Storage.
  */
 
-const VERSION = "potaro-v1";
+const VERSION = "potaro-v2";
 const STATIC_CACHE = `${VERSION}-static`;
 // Mirrors src/lib/pwa.ts; the SW cannot import from the app bundle.
 const PAGES_CACHE = `${VERSION}-pages`;
@@ -84,6 +84,8 @@ async function staleWhileRevalidate(request, event) {
 
 async function networkFirst(request, event) {
   const cache = await caches.open(PAGES_CACHE);
+  const url = new URL(request.url);
+  const isHomeShell = url.pathname === "/" && !url.search.includes("share_");
 
   const network = fetch(request)
     .then(async (response) => {
@@ -100,6 +102,12 @@ async function networkFirst(request, event) {
   // keeps the worker alive for it.
   event.waitUntil(network);
 
+  // Stale-while-revalidate for authenticated "/" shell so repeat opens are instant.
+  const cached = await cache.match(request);
+  if (isHomeShell && cached) {
+    return cached;
+  }
+
   const timeout = new Promise((resolve) => {
     setTimeout(() => resolve(null), NAV_TIMEOUT_MS);
   });
@@ -107,7 +115,6 @@ async function networkFirst(request, event) {
   const winner = await Promise.race([network, timeout]);
   if (winner) return winner;
 
-  const cached = await cache.match(request);
   if (cached) return cached;
 
   // Nothing cached and the network is slower than the timeout: wait for it.

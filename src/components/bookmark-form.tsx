@@ -2,8 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link2, RefreshCw } from "lucide-react";
-import { useRouter } from "next/navigation";
-import { motion } from "motion/react";
+import { m } from "motion/react";
 import { Input } from "@/components/motion/input";
 import {
   StatefulButton,
@@ -12,7 +11,11 @@ import {
 import { Button } from "@/components/motion/button/base";
 import { Loader } from "@/components/motion/loader";
 import { InlineTagInput } from "@/components/inline-tag-input";
-import { addBookmark, updateBookmark } from "@/app/bookmarks/actions";
+import {
+  addBookmark,
+  updateBookmark,
+  type ActionResult,
+} from "@/app/bookmarks/actions";
 import { normalizeUrl, urlKey } from "@/lib/queries";
 import { useTouchCapable } from "@/lib/hooks/use-touch-capable";
 import { useEntrance } from "@/lib/hooks/use-entrance";
@@ -22,12 +25,20 @@ import type { ToastStatus } from "@/components/motion/animated-toast-stack";
 type BookmarkFormProps = {
   mode: "add" | "edit";
   initial?: Bookmark;
-  /** The current library, for the duplicate-URL warning. */
-  bookmarks: Bookmark[];
+  /** Optional prefill values (e.g. Android PWA Share Target). */
+  prefill?: { url?: string; title?: string };
+  /** O(1) lookup index of normalized URL key -> Bookmark for duplicate warnings. */
+  urlIndex: Map<string, Bookmark>;
   existingTags: string[];
   onClose: () => void;
-  /** Called with the saved bookmark so the list can update optimistically. */
-  onSaved: (bookmark: Bookmark) => void;
+  /** True optimistic save callback: updates UI immediately and tracks the server action. */
+  onOptimisticSave?: (
+    bookmark: Bookmark,
+    isEdit: boolean,
+    pending: Promise<ActionResult>,
+  ) => void;
+  /** Optional legacy callback retained for compatibility. */
+  onSaved?: (bookmark: Bookmark) => void;
   /** Switch the drawer to edit another bookmark (duplicate hint). */
   onRequestEdit: (bookmark: Bookmark) => void;
   onToast: (title: string, description?: string, status?: ToastStatus) => void;
@@ -36,16 +47,17 @@ type BookmarkFormProps = {
 export function BookmarkForm({
   mode,
   initial,
-  bookmarks,
+  prefill,
+  urlIndex,
   existingTags,
   onClose,
+  onOptimisticSave,
   onSaved,
   onRequestEdit,
   onToast,
 }: BookmarkFormProps) {
-  const router = useRouter();
-  const [url, setUrl] = useState(initial?.url ?? "");
-  const [title, setTitle] = useState(initial?.title ?? "");
+  const [url, setUrl] = useState(initial?.url ?? prefill?.url ?? "");
+  const [title, setTitle] = useState(initial?.title ?? prefill?.title ?? "");
   const [description, setDescription] = useState(initial?.description ?? "");
   const [faviconUrl, setFaviconUrl] = useState(initial?.favicon_url ?? "");
   const [tags, setTags] = useState<string[]>(initial?.tags ?? []);
@@ -53,6 +65,7 @@ export function BookmarkForm({
   const [metaLoading, setMetaLoading] = useState(false);
   const [saveState, setSaveState] = useState<ButtonState>("idle");
   const fetchedForUrl = useRef<string | null>(null);
+  const prefillFetched = useRef(false);
   const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const urlInputRef = useRef<HTMLInputElement>(null);
   const canTouch = useTouchCapable();
@@ -70,19 +83,13 @@ export function BookmarkForm({
 
   const entrance = useEntrance();
 
-  // Flag a URL the library already has (ignoring the bookmark being edited)
-  // so the user finds out before hitting the server's unique constraint.
+  // O(1) duplicate check via urlIndex (ignoring the bookmark being edited).
   const duplicate = useMemo(() => {
     const key = urlKey(url);
     if (!key) return undefined;
-    return bookmarks.find(
-      (bookmark) => bookmark.id !== initial?.id && urlKey(bookmark.url) === key,
-    );
-  }, [bookmarks, url, initial?.id]);
-
-  // Staggered interior: sections 30ms apart, everything settled (~430ms)
-  // before the touch focus lands at 450ms. Never blocks interaction;
-  // reduced motion skips the stagger entirely.
+    const match = urlIndex.get(key);
+    return match && match.id !== initial?.id ? match : undefined;
+  }, [urlIndex, url, initial?.id]);
 
   useEffect(
     () => () => {
@@ -125,34 +132,57 @@ export function BookmarkForm({
     [onToast],
   );
 
+  // Auto-fetch metadata once when opened via Android PWA Share Target prefill.
+  useEffect(() => {
+    if (mode !== "add" || !prefill?.url || prefillFetched.current) return;
+    prefillFetched.current = true;
+    void fetchMeta(prefill.url);
+  }, [mode, prefill?.url, fetchMeta]);
+
   const handleSave = async (event: React.FormEvent) => {
     event.preventDefault();
-    if (fetchedForUrl.current !== url.trim()) {
-      // Fetch details for a URL that was never fetched (e.g. edited URL).
-      void fetchMeta(url);
-    }
-
     if (!url.trim()) {
       setUrlError("A URL is required.");
       return;
     }
     setUrlError(undefined);
-    // A duplicate would only fail at the database's unique constraint, after
-    // the toast + refresh have already fired, so stop here and keep the
-    // “Already saved as …” hint on screen for the user to act on.
     if (duplicate) return;
-    setSaveState("loading");
 
-    const result =
-      mode === "edit" && initial
-        ? await updateBookmark(initial.id, {
+    const now = new Date().toISOString();
+    const isEdit = mode === "edit" && Boolean(initial);
+    const normalized = normalizeUrl(url);
+    const optimisticBookmark: Bookmark =
+      isEdit && initial
+        ? {
+            ...initial,
+            url: normalized,
+            title: title.trim(),
+            description: description?.trim() || null,
+            favicon_url: faviconUrl || null,
+            tags,
+            updated_at: now,
+          }
+        : {
+            id: crypto.randomUUID(),
+            url: normalized,
+            title: title.trim(),
+            description: description?.trim() || null,
+            favicon_url: faviconUrl || null,
+            tags,
+            created_at: now,
+            updated_at: now,
+          };
+
+    const pending =
+      isEdit && initial
+        ? updateBookmark(initial.id, {
             url,
             title,
             description,
             favicon_url: faviconUrl || null,
             tags,
           })
-        : await addBookmark({
+        : addBookmark({
             url,
             title,
             description,
@@ -160,48 +190,38 @@ export function BookmarkForm({
             tags,
           });
 
+    if (onOptimisticSave) {
+      onOptimisticSave(optimisticBookmark, isEdit, pending);
+      onClose();
+      return;
+    }
+
+    // Legacy fallback if caller only supplies onSaved
+    setSaveState("loading");
+    const result = await pending;
     if (result.ok) {
       setSaveState("success");
-      const savedBookmark: Bookmark =
-        mode === "edit" && initial
-          ? {
-              ...initial,
-              url: normalizeUrl(url),
-              title: title.trim(),
-              description: description?.trim() || null,
-              favicon_url: faviconUrl || null,
-              tags,
-            }
-          : {
-              id: result.id!,
-              url: normalizeUrl(url),
-              title: title.trim(),
-              description: description?.trim() || null,
-              favicon_url: faviconUrl || null,
-              tags,
-              created_at: new Date().toISOString(),
-              updated_at: new Date().toISOString(),
-            };
-      onSaved(savedBookmark);
+      const savedBookmark: Bookmark = isEdit
+        ? optimisticBookmark
+        : { ...optimisticBookmark, id: result.id ?? optimisticBookmark.id };
+      onSaved?.(savedBookmark);
       onToast(
-        mode === "edit" ? "Bookmark updated" : "Bookmark saved",
+        isEdit ? "Bookmark updated" : "Bookmark saved",
         title || url,
         "success",
       );
-      router.refresh();
-      closeTimer.current = setTimeout(onClose, 900);
+      onClose();
     } else {
       setSaveState("error");
       onToast("Couldn't save bookmark", result.error, "error");
-      const timer = setTimeout(() => setSaveState("idle"), 2200);
-      closeTimer.current = timer;
+      closeTimer.current = setTimeout(() => setSaveState("idle"), 2200);
     }
   };
 
   return (
     <form onSubmit={handleSave} className="flex h-full flex-col">
       {/* Drawer header — fixed at the top */}
-      <motion.header
+      <m.header
         {...entrance(0)}
         className="shrink-0 border-b border-border px-5 pb-4 pt-5"
       >
@@ -211,11 +231,11 @@ export function BookmarkForm({
         <p className="mt-1 font-mono text-sm leading-[142.857%] text-muted-foreground">
           Paste a URL and we&apos;ll pull the details.
         </p>
-      </motion.header>
+      </m.header>
 
       {/* Scrollable fields between header and footer */}
       <div className="flex flex-1 flex-col gap-4 overflow-y-auto overscroll-contain px-5 py-4">
-        <motion.div {...entrance(0.03)}>
+        <m.div {...entrance(0.03)}>
           <Input
             label="URL"
             type="url"
@@ -224,6 +244,13 @@ export function BookmarkForm({
               setUrl(value);
               if (urlError) setUrlError(undefined);
               if (mode === "add") fetchedForUrl.current = null;
+            }}
+            onPaste={(event) => {
+              const pasted = event.clipboardData.getData("text");
+              if (pasted && mode === "add") {
+                fetchedForUrl.current = null;
+                void fetchMeta(pasted);
+              }
             }}
             onBlur={() => mode === "add" && void fetchMeta(url)}
             placeholder="https://example.com/article"
@@ -263,9 +290,9 @@ export function BookmarkForm({
               </button>
             </p>
           ) : null}
-        </motion.div>
+        </m.div>
 
-        <motion.div {...entrance(0.03)} className="self-end -mt-2">
+        <m.div {...entrance(0.03)} className="self-end -mt-2">
           <Button
             type="button"
             variant="ghost"
@@ -276,9 +303,9 @@ export function BookmarkForm({
             <RefreshCw className="size-3.5" />
             Fetch details
           </Button>
-        </motion.div>
+        </m.div>
 
-        <motion.div {...entrance(0.06)}>
+        <m.div {...entrance(0.06)}>
           <Input
             label="Title"
             value={title}
@@ -289,8 +316,8 @@ export function BookmarkForm({
               input: "font-mono font-light leading-5",
             }}
           />
-        </motion.div>
-        <motion.div {...entrance(0.09)}>
+        </m.div>
+        <m.div {...entrance(0.09)}>
           <Input
             label="Description"
             value={description}
@@ -301,9 +328,9 @@ export function BookmarkForm({
               input: "font-mono font-light leading-5",
             }}
           />
-        </motion.div>
+        </m.div>
 
-        <motion.div {...entrance(0.12)} className="flex flex-col gap-1.5">
+        <m.div {...entrance(0.12)} className="flex flex-col gap-1.5">
           <span className="px-1 font-mono text-sm font-medium text-foreground">
             Tags
           </span>
@@ -312,11 +339,11 @@ export function BookmarkForm({
             onChange={setTags}
             options={existingTags}
           />
-        </motion.div>
+        </m.div>
       </div>
 
       {/* Sticky footer with Cancel + Save */}
-      <motion.footer
+      <m.footer
         {...entrance(0.15)}
         className="shrink-0 border-t border-border px-5 py-4"
       >
@@ -341,7 +368,7 @@ export function BookmarkForm({
             Cancel
           </Button>
         </div>
-      </motion.footer>
+      </m.footer>
     </form>
   );
 }

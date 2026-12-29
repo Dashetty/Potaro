@@ -3,13 +3,25 @@
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { normalizeUrl } from "@/lib/queries";
+import { normalizeTag } from "@/lib/tags";
 import type { Bookmark, BookmarkInput } from "@/lib/types";
 
-export type ActionResult = { ok: boolean; error?: string; id?: string };
+export type ActionResult = {
+  ok: boolean;
+  error?: string;
+  id?: string;
+  bookmark?: Bookmark;
+};
+
+export type TagActionResult = {
+  ok: boolean;
+  updatedCount?: number;
+  error?: string;
+};
 
 function cleanTags(tags: string[] | undefined): string[] {
   if (!tags) return [];
-  return [...new Set(tags.map((t) => t.trim()).filter(Boolean))];
+  return [...new Set(tags.map((t) => normalizeTag(t)).filter(Boolean))];
 }
 
 /** Map the Postgres unique-violation code to the action's conflict message. */
@@ -39,7 +51,7 @@ export async function addBookmark(
       favicon_url: input.favicon_url || null,
       tags: cleanTags(input.tags),
     })
-    .select("id")
+    .select("*")
     .single();
 
   if (error) {
@@ -52,7 +64,7 @@ export async function addBookmark(
   }
 
   revalidatePath("/");
-  return { ok: true, id: data.id };
+  return { ok: true, id: data.id, bookmark: data as Bookmark };
 }
 
 export async function updateBookmark(
@@ -66,7 +78,7 @@ export async function updateBookmark(
     return { ok: false, error: "A URL is required." };
   }
 
-  const { error } = await supabase
+  const { data, error } = await supabase
     .from("bookmarks")
     .update({
       url,
@@ -75,7 +87,9 @@ export async function updateBookmark(
       favicon_url: input.favicon_url || null,
       tags: cleanTags(input.tags),
     })
-    .eq("id", id);
+    .eq("id", id)
+    .select("*")
+    .single();
 
   if (error) {
     return (
@@ -87,7 +101,7 @@ export async function updateBookmark(
   }
 
   revalidatePath("/");
-  return { ok: true };
+  return { ok: true, id: data.id, bookmark: data as Bookmark };
 }
 
 export async function deleteBookmark(id: string): Promise<ActionResult> {
@@ -135,4 +149,62 @@ export async function restoreBookmark(
 
   revalidatePath("/");
   return { ok: true, id: bookmark.id };
+}
+
+export async function renameTagAction(
+  oldTag: string,
+  newTag: string,
+  includeChildren = true,
+): Promise<TagActionResult> {
+  const cleanOld = normalizeTag(oldTag);
+  const cleanNew = normalizeTag(newTag);
+
+  if (!cleanOld) {
+    return { ok: false, error: "Original tag name is required." };
+  }
+  if (!cleanNew) {
+    return { ok: false, error: "New tag name is required." };
+  }
+  if (cleanOld === cleanNew) {
+    return { ok: false, error: "New tag name must be different." };
+  }
+
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("bulk_rename_tag", {
+    old_tag: cleanOld,
+    new_tag: cleanNew,
+    include_children: includeChildren,
+  });
+
+  if (error) {
+    return { ok: false, error: error.message };
+  }
+
+  revalidatePath("/");
+  return { ok: true, updatedCount: typeof data === "number" ? data : 0 };
+}
+
+export async function deleteTagAction(
+  tag: string,
+  includeChildren = true,
+): Promise<TagActionResult> {
+  const cleanTag = normalizeTag(tag);
+
+  if (!cleanTag) {
+    return { ok: false, error: "Tag name is required." };
+  }
+
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("bulk_rename_tag", {
+    old_tag: cleanTag,
+    new_tag: null,
+    include_children: includeChildren,
+  });
+
+  if (error) {
+    return { ok: false, error: error.message };
+  }
+
+  revalidatePath("/");
+  return { ok: true, updatedCount: typeof data === "number" ? data : 0 };
 }

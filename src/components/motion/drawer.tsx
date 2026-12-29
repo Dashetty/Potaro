@@ -1,7 +1,7 @@
 "use client";
 // beui.dev/components/motion/drawer
 
-import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { AnimatePresence, m, useReducedMotion } from "motion/react";
 import { useEffect, type ReactNode } from "react";
 import { EASE_DRAWER, EASE_OUT } from "@/lib/ease";
 import { PresenceGate } from "@/lib/presence-gate";
@@ -59,7 +59,7 @@ export function Drawer({
       {open ? (
         <PresenceGate key="backdrop">
           {({ gate }) => (
-            <motion.button
+            <m.button
               type="button"
               aria-label="Close"
               tabIndex={dismissable ? 0 : -1}
@@ -80,7 +80,7 @@ export function Drawer({
       {open ? (
         <PresenceGate key="panel">
           {({ gate }) => (
-            <motion.aside
+            <m.aside
               role="dialog"
               aria-modal="true"
               aria-label={ariaLabel}
@@ -116,7 +116,7 @@ export function Drawer({
               )}
             >
               {children}
-            </motion.aside>
+            </m.aside>
           )}
         </PresenceGate>
       ) : null}

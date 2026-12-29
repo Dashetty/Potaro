@@ -4,7 +4,7 @@
 import { Check, Loader2, X } from "lucide-react";
 import {
   AnimatePresence,
-  motion,
+  m,
   useReducedMotion,
   type Variants,
 } from "motion/react";
@@ -73,7 +73,7 @@ const ICON_VARIANTS: Variants = {
 function IconSlot({ keyId, children }: { keyId: string; children: ReactNode }) {
   const reduce = useReducedMotion();
   return (
-    <motion.span
+    <m.span
       key={keyId}
       variants={ICON_VARIANTS}
       initial={reduce ? { opacity: 0 } : "initial"}
@@ -83,7 +83,7 @@ function IconSlot({ keyId, children }: { keyId: string; children: ReactNode }) {
       className="inline-grid shrink-0 place-items-center overflow-hidden"
     >
       {children}
-    </motion.span>
+    </m.span>
   );
 }
 
@@ -113,7 +113,7 @@ function TextSlot({
   });
 
   return (
-    <motion.span
+    <m.span
       initial={false}
       animate={{ width }}
       transition={reduce ? { duration: 0 } : SPRING_SWAP}
@@ -141,7 +141,7 @@ function TextSlot({
         <>
           <span className="sr-only">{label}</span>
           <AnimatePresence initial={false}>
-            <motion.span
+            <m.span
               key={`cascade-${value}`}
               aria-hidden
               initial="initial"
@@ -150,7 +150,7 @@ function TextSlot({
               className="absolute left-0 top-0 inline-block whitespace-pre"
             >
               {label.split("").map((char, index) => (
-                <motion.span
+                <m.span
                   // biome-ignore lint/suspicious/noArrayIndexKey: position is the slot identity.
                   key={index}
                   custom={index * CASCADE_STAGGER}
@@ -158,14 +158,14 @@ function TextSlot({
                   className="inline-block whitespace-pre will-change-[opacity,transform]"
                 >
                   {char}
-                </motion.span>
+                </m.span>
               ))}
-            </motion.span>
+            </m.span>
           </AnimatePresence>
         </>
       ) : (
         <AnimatePresence initial={false}>
-          <motion.span
+          <m.span
             key={`text-${value}`}
             initial={reduce ? { opacity: 0 } : { opacity: 0, y: 14, filter: ROLL_BLUR }}
             animate={
@@ -176,10 +176,10 @@ function TextSlot({
             className="absolute left-0 top-0 inline-block will-change-[opacity,transform]"
           >
             {children}
-          </motion.span>
+          </m.span>
         </AnimatePresence>
       )}
-    </motion.span>
+    </m.span>
   );
 }
 

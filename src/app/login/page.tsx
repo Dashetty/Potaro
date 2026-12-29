@@ -1,12 +1,16 @@
 "use client";
 
-import { useActionState } from "react";
+import { useActionState, useEffect } from "react";
 import { Lock, Mail } from "lucide-react";
 import { Input } from "@/components/motion/input";
 import { StatefulButton, type ButtonState } from "@/components/motion/button/stateful";
 import { login, type LoginState } from "@/app/auth/actions";
+import { clearCachedPages } from "@/lib/pwa";
 
 export default function LoginPage() {
+  useEffect(() => {
+    clearCachedPages();
+  }, []);
   const [state, formAction, pending] = useActionState<LoginState, FormData>(
     login,
     { error: null },

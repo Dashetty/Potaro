@@ -124,7 +124,27 @@ export async function GET(request: NextRequest) {
       } satisfies MetaResult);
     }
 
-    const html = await response.text();
+    let html = "";
+    if (response.body) {
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let bytesRead = 0;
+      const maxBytes = 65536;
+      try {
+        while (bytesRead < maxBytes) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          bytesRead += value.byteLength;
+          html += decoder.decode(value, { stream: true });
+          if (/<\/head>/i.test(html)) break;
+        }
+        html += decoder.decode();
+      } finally {
+        await reader.cancel().catch(() => {});
+      }
+    } else {
+      html = await response.text();
+    }
     const title =
       getMeta(html, [
         /<meta[^>]*property=["']og:title["'][^>]*content=["']([^"']*)["'][^>]*>/i,
@@ -137,13 +157,16 @@ export async function GET(request: NextRequest) {
       /<meta[^>]*content=["']([^"']*)["'][^>]*name=["']description["'][^>]*>/i,
     ]);
 
-    return NextResponse.json({
-      url: url.toString(),
-      domain: url.hostname,
-      title,
-      description,
-      faviconUrl: extractFavicon(html, url),
-    } satisfies MetaResult);
+    return NextResponse.json(
+      {
+        url: url.toString(),
+        domain: url.hostname,
+        title,
+        description,
+        faviconUrl: extractFavicon(html, url),
+      } satisfies MetaResult,
+      { headers: { "Cache-Control": "private, max-age=300" } },
+    );
   } catch {
     // Unreachable or timeout — let the client fall back to manual entry.
     return NextResponse.json({

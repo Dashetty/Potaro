@@ -1,7 +1,6 @@
 "use client";
 
-import { motion, useReducedMotion } from "motion/react";
-import { useState } from "react";
+import { memo, useState } from "react";
 import { Copy, ExternalLink, Globe, Pencil, Trash2 } from "lucide-react";
 import {
   ContextMenu,
@@ -12,8 +11,8 @@ import {
   ContextMenuTrigger,
 } from "@/components/motion/context-menu";
 import { Button } from "@/components/motion/button/base";
-import { EASE_OUT } from "@/lib/ease";
 import { domainOf, formatRelativeTime } from "@/lib/format";
+import { cn } from "@/lib/utils";
 import type { ToastStatus } from "@/components/motion/animated-toast-stack";
 import type { Bookmark } from "@/lib/types";
 
@@ -21,19 +20,20 @@ type BookmarkCardProps = {
   bookmark: Bookmark;
   onEdit: (bookmark: Bookmark) => void;
   onDelete: (bookmark: Bookmark) => void;
-  onTagClick: (tag: string) => void;
+  onTagClick: (tag: string, additive: boolean) => void;
   onToast: (title: string, description?: string, status?: ToastStatus) => void;
+  reduceMotion?: boolean;
 };
 
-export function BookmarkCard({
+export const BookmarkCard = memo(function BookmarkCard({
   bookmark,
   onEdit,
   onDelete,
   onTagClick,
   onToast,
+  reduceMotion = false,
 }: BookmarkCardProps) {
   const [faviconFailed, setFaviconFailed] = useState(false);
-  const reduce = useReducedMotion();
   const title = bookmark.title || bookmark.url;
 
   const open = () => window.open(bookmark.url, "_blank", "noopener,noreferrer");
@@ -46,24 +46,15 @@ export function BookmarkCard({
   };
 
   const cardBody = (
-    <motion.a
+    <a
       href={bookmark.url}
       target="_blank"
       rel="noopener noreferrer"
       aria-label={title}
-      initial={reduce ? false : { opacity: 0, transform: "translateY(6px)" }}
-      animate={
-        reduce ? { opacity: 1 } : { opacity: 1, transform: "translateY(0px)" }
-      }
-      transition={
-        reduce ? { duration: 0 } : { duration: 0.28, ease: EASE_OUT }
-      }
-      exit={
-        reduce
-          ? { opacity: 0 }
-          : { opacity: 0, transform: "translateY(-6px) scale(0.98)" }
-      }
-      className="group block h-full cursor-pointer rounded-[5px] border border-border bg-card p-3 outline-none transition-[border-color] duration-200 hover:border-white/15 focus-visible:border-primary/50"
+      className={cn(
+        "group block h-full cursor-pointer rounded-[5px] border border-border bg-card p-3 outline-none hover:border-white/15 focus-visible:border-primary/50",
+        !reduceMotion && "transition-[border-color] duration-200",
+      )}
     >
       <div className="flex items-center gap-2.5">
         <span className="grid size-8 shrink-0 place-items-center overflow-hidden rounded-[10px] bg-white/5 text-primary">
@@ -136,29 +127,46 @@ export function BookmarkCard({
       {/* Tag chips */}
       {bookmark.tags.length > 0 ? (
         <div className="mt-2.5 flex flex-wrap gap-1.5">
-          {bookmark.tags.map((tag) => (
-            <button
-              key={tag}
-              type="button"
-              onClick={(event) => {
-                event.preventDefault();
-                event.stopPropagation();
-                onTagClick(tag);
-              }}
-              className="inline-flex min-w-0 max-w-full items-center rounded-full border border-white/10 bg-white/5 px-2 py-0.5 font-mono text-sm leading-5 font-bold text-foreground transition-colors hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              <span className="truncate">{tag}</span>
-            </button>
-          ))}
+          {bookmark.tags.map((tag) => {
+            const segments = tag.includes("/") ? tag.split("/") : null;
+            return (
+              <button
+                key={tag}
+                type="button"
+                onClick={(event) => {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  onTagClick(tag, event.shiftKey || event.metaKey || event.ctrlKey);
+                }}
+                className="inline-flex min-w-0 max-w-full items-center rounded-full border border-white/10 bg-white/5 px-2 py-0.5 font-mono text-sm leading-5 font-bold text-foreground transition-colors hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                {segments ? (
+                  <span className="truncate">
+                    <span className="font-normal text-muted-foreground">
+                      {segments.slice(0, -1).join(" / ")}
+                      {" / "}
+                    </span>
+                    <span className="font-bold text-foreground">
+                      {segments[segments.length - 1]}
+                    </span>
+                  </span>
+                ) : (
+                  <span className="truncate">{tag}</span>
+                )}
+              </button>
+            );
+          })}
         </div>
       ) : null}
-    </motion.a>
+    </a>
   );
 
   return (
     <ContextMenu>
       <ContextMenuTrigger>
-        <div className="h-full">{cardBody}</div>
+        <div className="h-full [content-visibility:auto] [contain-intrinsic-size:auto_132px]">
+          {cardBody}
+        </div>
       </ContextMenuTrigger>
       <ContextMenuContent ariaLabel={`Actions for ${title}`}>
         <ContextMenuLabel>Bookmark</ContextMenuLabel>
@@ -182,4 +190,4 @@ export function BookmarkCard({
       </ContextMenuContent>
     </ContextMenu>
   );
-}
+});

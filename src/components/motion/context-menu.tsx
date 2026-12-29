@@ -4,7 +4,7 @@
 import { Check } from "lucide-react";
 import {
   AnimatePresence,
-  motion,
+  m,
   useReducedMotion,
 } from "motion/react";
 import {
@@ -343,6 +343,7 @@ export function ContextMenuContent({
 }: ContextMenuContentProps) {
   const context = useContextMenuContext("ContextMenuContent");
   const [mounted, setMounted] = useState(false);
+  const [shouldRender, setShouldRender] = useState(context.open);
   const [position, setPosition] = useState<MenuPoint>(context.point);
   const [origin, setOrigin] = useState<MenuPoint>({ x: 0, y: 0 });
   const [size, setSize] = useState({ width: 0, height: 0 });
@@ -350,7 +351,26 @@ export function ContextMenuContent({
   const typeahead = useRef("");
   const typeaheadTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
+  if (context.open && !shouldRender) {
+    setShouldRender(true);
+  } else if (
+    !context.open &&
+    shouldRender &&
+    (context.reduce || context.modality === "keyboard")
+  ) {
+    setShouldRender(false);
+  }
+
   useEffect(() => setMounted(true), []);
+
+  useEffect(() => {
+    if (context.open || !shouldRender) return;
+    const timer = window.setTimeout(
+      () => setShouldRender(false),
+      MORPH_DURATION * 1000,
+    );
+    return () => window.clearTimeout(timer);
+  }, [context.open, shouldRender]);
 
   useLayoutEffect(() => {
     if (!context.open) {
@@ -477,7 +497,7 @@ export function ContextMenuContent({
     }
   };
 
-  if (!mounted) return null;
+  if (!mounted || !shouldRender) return null;
 
   const visualOpen = context.open && morphReady;
   const clipHidden = collapsedClip(origin, size);
@@ -494,7 +514,7 @@ export function ContextMenuContent({
         context.open ? "pointer-events-auto" : "pointer-events-none",
       )}
     >
-      <motion.div
+      <m.div
         ref={context.contentRef}
         id={context.menuId}
         role="menu"
@@ -533,7 +553,7 @@ export function ContextMenuContent({
         )}
       >
         {children}
-      </motion.div>
+      </m.div>
     </div>,
     document.body,
   );
@@ -603,7 +623,7 @@ function ContextMenuItemBase({
       )}
     >
       {active ? (
-        <motion.span
+        <m.span
           layoutId={`${context.menuId}-active`}
           className={cn(
             "absolute inset-0 -z-10 rounded-lg",
@@ -646,7 +666,7 @@ export function ContextMenuCheckboxItem({
       <span className="flex h-4 w-4 shrink-0 items-center justify-center">
         <AnimatePresence initial={false}>
           {checked ? (
-            <motion.span
+            <m.span
               key="check"
               initial={context.reduce ? false : { opacity: 0, scale: 0.75 }}
               animate={{ opacity: 1, scale: 1 }}
@@ -654,7 +674,7 @@ export function ContextMenuCheckboxItem({
               transition={context.reduce ? { duration: 0.08 } : SPRING_PANEL}
             >
               <Check aria-hidden="true" className="h-3.5 w-3.5" strokeWidth={2.4} />
-            </motion.span>
+            </m.span>
           ) : null}
         </AnimatePresence>
       </span>

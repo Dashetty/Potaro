@@ -1,7 +1,8 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { X } from "lucide-react";
+import { TAG_DELIMITER, normalizeTag, splitTag } from "@/lib/tags";
 import { cn } from "@/lib/utils";
 
 type InlineTagInputProps = {
@@ -11,11 +12,30 @@ type InlineTagInputProps = {
   options: string[];
 };
 
+const EMPTY_QUERY_LIMIT = 24;
+
+function renderTagLabel(tag: string) {
+  const parts = splitTag(tag);
+  if (parts.length <= 1) {
+    return <span className="font-bold">{tag}</span>;
+  }
+  const leaf = parts[parts.length - 1];
+  const parents = parts.slice(0, -1).join(` ${TAG_DELIMITER} `);
+  return (
+    <>
+      <span className="font-normal text-muted-foreground">
+        {parents} {TAG_DELIMITER}{" "}
+      </span>
+      <span className="font-bold">{leaf}</span>
+    </>
+  );
+}
+
 /**
- * Inline tag entry for the add/edit drawer — no floating dropdown.
- * Enter converts the typed text into a chip inside the field, Backspace
- * removes the last chip, and matching existing tags sit below the field as
- * square chips that can be tapped to add.
+ * Inline tag entry for the add/edit drawer — no floating dropdown (ADR-0001).
+ * Enter or `,` converts the typed text into a normalized chip inside the field,
+ * Backspace removes the last chip, and matching existing tags sit below the
+ * field as square chips that can be tapped to add.
  */
 export function InlineTagInput({
   value,
@@ -25,9 +45,10 @@ export function InlineTagInput({
   const [query, setQuery] = useState("");
 
   const trimmed = query.trim().replace(/,/g, "");
+  const normalizedPreview = trimmed ? normalizeTag(trimmed, options) : "";
 
   const add = (raw: string) => {
-    const clean = raw.trim().replace(/,/g, "");
+    const clean = normalizeTag(raw.replace(/,/g, ""), options);
     if (!clean) return;
     onChange(value.includes(clean) ? value : [...value, clean]);
     setQuery("");
@@ -37,22 +58,54 @@ export function InlineTagInput({
     onChange(value.filter((t) => t !== tag));
   };
 
-  const suggestions = useMemo(() => {
+  const { visibleSuggestions, hiddenCount } = (() => {
     const needle = trimmed.toLocaleLowerCase();
-    return options.filter(
-      (tag) =>
-        !value.includes(tag) &&
-        (!needle || tag.toLocaleLowerCase().includes(needle)),
-    );
-  }, [options, trimmed, value]);
+    const available = options.filter((tag) => !value.includes(tag));
+
+    let filtered: string[];
+    if (!needle) {
+      filtered = available;
+    } else if (needle.includes(TAG_DELIMITER)) {
+      const prefixMatches: string[] = [];
+      const otherMatches: string[] = [];
+      for (const tag of available) {
+        const lower = tag.toLocaleLowerCase();
+        if (lower.startsWith(needle)) {
+          prefixMatches.push(tag);
+        } else if (lower.includes(needle)) {
+          otherMatches.push(tag);
+        }
+      }
+      filtered = [...prefixMatches, ...otherMatches];
+    } else {
+      filtered = available.filter((tag) =>
+        tag.toLocaleLowerCase().includes(needle),
+      );
+    }
+
+    if (!needle && filtered.length > EMPTY_QUERY_LIMIT) {
+      return {
+        visibleSuggestions: filtered.slice(0, EMPTY_QUERY_LIMIT),
+        hiddenCount: filtered.length - EMPTY_QUERY_LIMIT,
+      };
+    }
+
+    return { visibleSuggestions: filtered, hiddenCount: 0 };
+  })();
 
   const exactMatch = Boolean(
-    trimmed &&
+    normalizedPreview &&
       options.some(
-        (tag) => tag.toLocaleLowerCase() === trimmed.toLocaleLowerCase(),
+        (tag) =>
+          tag.toLocaleLowerCase() === normalizedPreview.toLocaleLowerCase(),
       ),
   );
-  const showCreateHint = Boolean(trimmed && !exactMatch && suggestions.length === 0);
+  const isNestedDraft = normalizedPreview.includes(TAG_DELIMITER);
+  const showCreateHint = Boolean(
+    normalizedPreview &&
+      !exactMatch &&
+      (visibleSuggestions.length === 0 || isNestedDraft),
+  );
 
   return (
     <div className="flex w-full flex-col gap-1.5">
@@ -61,9 +114,9 @@ export function InlineTagInput({
         {value.map((tag) => (
           <span
             key={tag}
-            className="inline-flex h-7 max-w-full items-center gap-1 rounded-lg bg-muted px-2 text-xs font-medium text-foreground"
+            className="inline-flex h-7 max-w-full items-center gap-1 rounded-lg bg-muted px-2 font-mono text-xs text-foreground"
           >
-            <span className="truncate">{tag}</span>
+            <span className="truncate">{renderTagLabel(tag)}</span>
             <button
               type="button"
               aria-label={`Remove ${tag}`}
@@ -76,7 +129,26 @@ export function InlineTagInput({
         ))}
         <input
           value={query}
-          onChange={(event) => setQuery(event.target.value)}
+          onChange={(event) => {
+            const next = event.target.value;
+            if (next.includes(",")) {
+              const parts = next.split(",");
+              const last = parts.pop() ?? "";
+              const nextValue = [...value];
+              for (const part of parts) {
+                const clean = normalizeTag(part, options);
+                if (clean && !nextValue.includes(clean)) {
+                  nextValue.push(clean);
+                }
+              }
+              if (nextValue.length !== value.length) {
+                onChange(nextValue);
+              }
+              setQuery(last);
+              return;
+            }
+            setQuery(next);
+          }}
           onKeyDown={(event) => {
             // Enter commits the typed tag; ignore composition Enter (IME).
             if (event.key === "Enter") {
@@ -91,33 +163,46 @@ export function InlineTagInput({
               remove(value[value.length - 1]);
             }
           }}
-          placeholder={value.length ? "" : "Type a tag, press Enter…"}
+          placeholder={value.length ? "" : "Type a tag (e.g. AI/Tokens)…"}
           aria-label="Add tags"
           autoComplete="off"
           className="h-7 min-w-12 flex-1 bg-transparent font-mono text-sm text-foreground outline-none placeholder:text-muted-foreground/60"
         />
       </div>
 
-      {/* Existing tags as square suggestion chips, filtered by the query */}
-      {suggestions.length > 0 ? (
-        <div className="flex flex-wrap gap-1.5">
-          {suggestions.map((tag) => (
+      {/* Existing tags as square suggestion chips (ADR-0001) */}
+      {visibleSuggestions.length > 0 ? (
+        <div className="flex flex-wrap items-center gap-1.5">
+          {visibleSuggestions.map((tag) => (
             <button
               key={tag}
               type="button"
               onClick={() => add(tag)}
               className={cn(
-                "shrink-0 rounded-none border border-white/10 bg-white/5 px-2 py-1 font-mono text-sm leading-5 font-bold text-foreground transition-colors",
+                "shrink-0 rounded-none border border-white/10 bg-white/5 px-2 py-1 font-mono text-sm leading-5 text-foreground transition-colors",
                 "hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
               )}
             >
-              {tag}
+              {renderTagLabel(tag)}
             </button>
           ))}
+          {hiddenCount > 0 ? (
+            <span className="px-1 font-mono text-xs text-muted-foreground">
+              +{hiddenCount} more — type to filter
+            </span>
+          ) : null}
         </div>
-      ) : showCreateHint ? (
+      ) : null}
+
+      {showCreateHint ? (
         <p className="px-1 font-mono text-xs text-muted-foreground">
-          Press Enter to add &ldquo;{trimmed}&rdquo;
+          {isNestedDraft ? (
+            <>
+              Press Enter to create nested tag &ldquo;{normalizedPreview}&rdquo;
+            </>
+          ) : (
+            <>Press Enter to add &ldquo;{normalizedPreview}&rdquo;</>
+          )}
         </p>
       ) : null}
     </div>

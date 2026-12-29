@@ -12,7 +12,7 @@ import {
 } from "lucide-react";
 import {
   AnimatePresence,
-  motion,
+  m,
   useReducedMotion,
   type Transition,
 } from "motion/react";
@@ -342,7 +342,7 @@ const ToastItem = memo(function ToastItem({
   const canDismiss = toast.dismissible !== false && Boolean(onDismiss);
 
   return (
-    <motion.li
+    <m.li
       layout
       initial={
         reduce
@@ -390,7 +390,7 @@ const ToastItem = memo(function ToastItem({
           renderToast(toast)
         ) : (
           <div className="flex items-start gap-3">
-            <motion.span
+            <m.span
               layout
               className={cn(
                 "mt-0.5 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full",
@@ -399,7 +399,7 @@ const ToastItem = memo(function ToastItem({
               )}
             >
               <AnimatePresence mode="popLayout" initial={false}>
-                <motion.span
+                <m.span
                   key={status}
                   initial={
                     reduce
@@ -424,13 +424,13 @@ const ToastItem = memo(function ToastItem({
                   ) : (
                     iconNode
                   )}
-                </motion.span>
+                </m.span>
               </AnimatePresence>
-            </motion.span>
+            </m.span>
 
             <div className={cn("min-w-0 flex-1", classNames?.content)}>
               <AnimatePresence mode="popLayout" initial={false}>
-                <motion.div
+                <m.div
                   key={`${toast.id}-${status}-${String(toast.title)}`}
                   initial={
                     reduce
@@ -467,7 +467,7 @@ const ToastItem = memo(function ToastItem({
                       {toast.description}
                     </p>
                   ) : null}
-                </motion.div>
+                </m.div>
               </AnimatePresence>
 
               {toast.action ? (
@@ -501,6 +501,6 @@ const ToastItem = memo(function ToastItem({
         )}
 
       </div>
-    </motion.li>
+    </m.li>
   );
 });

@@ -1,7 +1,7 @@
 "use client";
 // beui.dev/components/blocks/command-palette
 
-import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { AnimatePresence, m, useReducedMotion } from "motion/react";
 import { Search, type LucideIcon } from "lucide-react";
 import {
   type ReactNode,
@@ -207,7 +207,7 @@ export function CommandPalette({
       {open ? (
         <PresenceGate key="backdrop">
           {({ gate }) => (
-            <motion.button
+            <m.button
               type="button"
               aria-label="Close command palette"
               initial={{ opacity: 0 }}
@@ -234,7 +234,7 @@ export function CommandPalette({
               inert={!isPresent}
               className="pointer-events-none fixed inset-x-4 bottom-4 top-[18vh] z-[100] flex items-start justify-center"
             >
-              <motion.div
+              <m.div
                 role="dialog"
                 aria-modal="true"
                 aria-label="Command palette"
@@ -296,82 +296,84 @@ export function CommandPalette({
                       {emptyMessage}
                     </div>
                   ) : (
-                    grouped.map(([group, list]) => (
-                      <div key={group} className="mb-1 last:mb-0">
-                        <div
-                          aria-hidden
-                          className="px-2 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground"
-                        >
-                          {group}
-                        </div>
-                        {list.map((it) => {
-                          // `rows` holds these very objects, in render order.
-                          const idx = rows.indexOf(it);
-                          const isActive = idx === active;
-                          const Icon = it.icon;
-                          return (
-                            <button
-                              key={it.id}
-                              type="button"
-                              id={`${uid}-opt-${idx}`}
-                              role="option"
-                              aria-selected={isActive}
-                              data-index={idx}
-                              onMouseEnter={() => moveTo(it.id)}
-                              onClick={() => {
-                                it.onSelect();
-                                setOpen(false);
-                              }}
-                              className={cn(
-                                "relative isolate flex w-full items-center gap-3 rounded-md px-2 py-2.5 min-h-[40px] text-left text-sm transition-colors",
-                                isActive
-                                  ? "text-foreground"
-                                  : "text-muted-foreground",
-                              )}
-                            >
-                              {isActive ? (
-                                <motion.span
-                                  layoutId={`${uid}-active`}
-                                  className="absolute inset-0 z-0 rounded-md bg-primary/[0.05]"
-                                  transition={
-                                    reduce
-                                      ? { duration: 0 }
-                                      : // Tracks rapid arrow-key navigation — keep it tighter
-                                        // than SPRING_LAYOUT so it never lags the active row.
-                                        {
-                                          type: "spring",
-                                          stiffness: 480,
-                                          damping: 38,
-                                        }
-                                  }
-                                />
-                              ) : null}
-                              {Icon ? (
-                                <Icon className="relative z-10 h-4 w-4" />
-                              ) : hasIcons ? (
-                                <span className="relative z-10 h-4 w-4" />
-                              ) : null}
-                              <span className="relative z-10 flex-1 truncate">
-                                {it.label}
-                              </span>
-                              {it.badge ? (
-                                <span className="relative z-10 shrink-0">
-                                  {it.badge}
+                    (() => {
+                      let rowIdx = 0;
+                      return grouped.map(([group, list]) => (
+                        <div key={group} className="mb-1 last:mb-0">
+                          <div
+                            aria-hidden
+                            className="px-2 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground"
+                          >
+                            {group}
+                          </div>
+                          {list.map((it) => {
+                            const idx = rowIdx++;
+                            const isActive = idx === active;
+                            const Icon = it.icon;
+                            return (
+                              <button
+                                key={it.id}
+                                type="button"
+                                id={`${uid}-opt-${idx}`}
+                                role="option"
+                                aria-selected={isActive}
+                                data-index={idx}
+                                onMouseEnter={() => moveTo(it.id)}
+                                onClick={() => {
+                                  it.onSelect();
+                                  setOpen(false);
+                                }}
+                                className={cn(
+                                  "relative isolate flex w-full items-center gap-3 rounded-md px-2 py-2.5 min-h-[40px] text-left text-sm transition-colors",
+                                  isActive
+                                    ? "text-foreground"
+                                    : "text-muted-foreground",
+                                )}
+                              >
+                                {isActive ? (
+                                  <m.span
+                                    layoutId={`${uid}-active`}
+                                    className="absolute inset-0 z-0 rounded-md bg-primary/[0.05]"
+                                    transition={
+                                      reduce
+                                        ? { duration: 0 }
+                                        : // Tracks rapid arrow-key navigation — keep it tighter
+                                          // than SPRING_LAYOUT so it never lags the active row.
+                                          {
+                                            type: "spring",
+                                            stiffness: 480,
+                                            damping: 38,
+                                          }
+                                    }
+                                  />
+                                ) : null}
+                                {Icon ? (
+                                  <Icon className="relative z-10 h-4 w-4" />
+                                ) : hasIcons ? (
+                                  <span className="relative z-10 h-4 w-4" />
+                                ) : null}
+                                <span className="relative z-10 flex-1 truncate">
+                                  {it.label}
                                 </span>
-                              ) : null}
-                              {it.hint ? (
-                                <kbd className="relative z-10 rounded border border-border bg-background px-1.5 py-0.5 text-[10px] text-muted-foreground">
-                                  {it.hint}
-                                </kbd>
-                              ) : null}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    ))
+                                {it.badge ? (
+                                  <span className="relative z-10 shrink-0">
+                                    {it.badge}
+                                  </span>
+                                ) : null}
+                                {it.hint ? (
+                                  <kbd className="relative z-10 rounded border border-border bg-background px-1.5 py-0.5 text-[10px] text-muted-foreground">
+                                    {it.hint}
+                                  </kbd>
+                                ) : null}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      ));
+                    })()
                   )}
                 </div>
-              </motion.div>
+              </m.div>
             </div>
           )}
         </PresenceGate>

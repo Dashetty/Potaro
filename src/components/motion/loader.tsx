@@ -1,7 +1,7 @@
 "use client";
 // beui.dev/components/motion/loader
 
-import { motion, useReducedMotion } from "motion/react";
+import { m, useReducedMotion } from "motion/react";
 import { useEffect, useId, useState } from "react";
 import { EASE_IN_OUT } from "@/lib/ease";
 import { cn } from "@/lib/utils";
@@ -108,7 +108,7 @@ function Spinner({ size, speed, reduce }: PartProps) {
   const stroke = Math.max(2, size * 0.09);
   const r = (size - stroke) / 2;
   return (
-    <motion.svg
+    <m.svg
       width={size}
       height={size}
       viewBox={`0 0 ${size} ${size}`}
@@ -135,7 +135,7 @@ function Spinner({ size, speed, reduce }: PartProps) {
         strokeWidth={stroke}
         strokeLinecap="round"
       />
-    </motion.svg>
+    </m.svg>
   );
 }
 
@@ -144,7 +144,7 @@ function Dots({ size, speed, reduce }: PartProps) {
   return (
     <span className="flex items-center" style={{ gap: size * 0.14 }}>
       {[0, 1, 2].map((i) => (
-        <motion.span
+        <m.span
           key={i}
           className="rounded-full bg-current"
           style={{ width: dot, height: dot }}
@@ -236,7 +236,7 @@ const MORPH_SCALE = [1, 1, 0.88, 0.88, 1, 1, 0.88, 0.88, 1, 1, 1];
 
 function Morph({ size, speed, reduce }: PartProps) {
   return (
-    <motion.svg
+    <m.svg
       width={size}
       height={size}
       viewBox="0 0 100 100"
@@ -253,7 +253,7 @@ function Morph({ size, speed, reduce }: PartProps) {
       }
     >
       <title>Loading</title>
-      <motion.path
+      <m.path
         fill="currentColor"
         d={MORPH_PATHS[0]}
         animate={reduce ? undefined : { d: MORPH_SEQ }}
@@ -263,7 +263,7 @@ function Morph({ size, speed, reduce }: PartProps) {
             : { duration: speed * 5, ease: EASE_IN_OUT, repeat: Infinity }
         }
       />
-    </motion.svg>
+    </m.svg>
   );
 }
 
@@ -274,7 +274,7 @@ function Comet({ size, speed, reduce }: PartProps) {
   const r = size / 2 - head / 2;
   return (
     <span className="relative" style={{ width: size, height: size }}>
-      <motion.span
+      <m.span
         className="absolute inset-0"
         animate={reduce ? REDUCED.animate : { rotate: 360 }}
         transition={
@@ -301,7 +301,7 @@ function Comet({ size, speed, reduce }: PartProps) {
             />
           );
         })}
-      </motion.span>
+      </m.span>
     </span>
   );
 }
@@ -363,14 +363,14 @@ function Metaballs({ size, speed, reduce }: PartProps) {
         </filter>
       </defs>
       <g filter={`url(#${id})`} fill="currentColor">
-        <motion.circle
+        <m.circle
           cy="50"
           r="15"
           animate={reduce ? { opacity: [0.4, 1, 0.4] } : { cx: [30, 70, 30] }}
           transition={{ duration: speed * 1.6, ease: EASE_IN_OUT, repeat: Infinity }}
           cx={reduce ? 40 : 30}
         />
-        <motion.circle
+        <m.circle
           cy="50"
           r="15"
           animate={reduce ? { opacity: [0.4, 1, 0.4] } : { cx: [70, 30, 70] }}
@@ -400,7 +400,7 @@ function Newton({ size, speed, reduce }: PartProps) {
       {NEWTON_BALLS.map((i) => {
         const move = moves[i];
         return (
-          <motion.span
+          <m.span
             key={i}
             className="rounded-full bg-current"
             style={{ width: d, height: d }}
@@ -433,7 +433,7 @@ function Helix({ size, speed, reduce }: PartProps) {
         const delay = (r / rows) * speed;
         return (
           <span key={`row-${top}`}>
-            <motion.span
+            <m.span
               className="absolute rounded-full bg-current"
               style={{ width: dot, height: dot, left: size / 2 - dot / 2, top }}
               animate={
@@ -452,7 +452,7 @@ function Helix({ size, speed, reduce }: PartProps) {
                 delay,
               }}
             />
-            <motion.span
+            <m.span
               className="absolute rounded-full bg-current"
               style={{ width: dot, height: dot, left: size / 2 - dot / 2, top }}
               animate={
@@ -522,7 +522,7 @@ function Bars({ size, speed, reduce }: PartProps) {
   return (
     <span className="flex items-center" style={{ gap: size * 0.1, height: size }}>
       {[0, 1, 2, 3].map((i) => (
-        <motion.span
+        <m.span
           key={i}
           className="rounded-full bg-current"
           style={{ width: bar, height: size, originY: 1 }}
@@ -560,7 +560,7 @@ function DotMatrix({ size, speed, reduce }: PartProps) {
         // Diagonal wave: cells light in order of their distance from the corner.
         const delay = ((x + y) / (2 * (n - 1))) * speed;
         return (
-          <motion.span
+          <m.span
             key={idx}
             className="rounded-full bg-current"
             style={{ width: dot, height: dot }}
@@ -598,7 +598,7 @@ function Dither({ size, speed, reduce }: PartProps) {
       style={{ gap, gridTemplateColumns: `repeat(${n}, ${cell}px)` }}
     >
       {BAYER_4.map((order, idx) => (
-        <motion.span
+        <m.span
           // biome-ignore lint/suspicious/noArrayIndexKey: fixed matrix cells, order never changes
           key={idx}
           className="bg-current"

@@ -3,7 +3,7 @@
 
 import {
   AnimatePresence,
-  motion,
+  m,
   useReducedMotion,
 } from "motion/react";
 import { EASE_OUT } from "@/lib/ease";
@@ -125,7 +125,7 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
         </label>
       ) : null}
 
-      <motion.div
+      <m.div
         ref={fieldRef}
         data-state={
           hasError
@@ -187,7 +187,7 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
         />
 
         {success ? (
-          <motion.svg
+          <m.svg
             viewBox="0 0 24 24"
             fill="none"
             className={cn(
@@ -195,7 +195,7 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
               classNames?.successIcon,
             )}
           >
-            <motion.path
+            <m.path
               d="M5 12.5l4.5 4.5L19 7.5"
               stroke="currentColor"
               strokeWidth={2.5}
@@ -205,7 +205,7 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
               animate={{ pathLength: 1 }}
               transition={{ duration: 0.35, ease: EASE_OUT }}
             />
-          </motion.svg>
+          </m.svg>
         ) : rightSlot ? (
           <span
             className={cn(
@@ -216,12 +216,12 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
             {rightSlot}
           </span>
         ) : null}
-      </motion.div>
+      </m.div>
 
       <div className={reserveErrorLine ? "min-h-4" : "contents"}>
         <AnimatePresence initial={false}>
           {errorMessage ? (
-            <motion.p
+            <m.p
               id={`${id}-error`}
               role="alert"
               initial={
@@ -244,7 +244,7 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
               )}
             >
               {errorMessage}
-            </motion.p>
+            </m.p>
           ) : null}
         </AnimatePresence>
       </div>

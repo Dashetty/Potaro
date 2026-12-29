@@ -22,6 +22,11 @@ export default function manifest(): MetadataRoute.Manifest {
     display: "standalone",
     background_color: "#151114",
     theme_color: "#151114",
+    share_target: {
+      action: "/",
+      method: "GET",
+      params: { title: "share_title", text: "share_text", url: "share_url" },
+    },
     icons: [
       {
         src: "/icons/icon-192.png",
