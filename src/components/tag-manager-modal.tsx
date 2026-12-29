@@ -1,8 +1,17 @@
 "use client";
 
-import { useMemo, useState, type DragEvent } from "react";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type DragEvent,
+} from "react";
 import {
   Check,
+  ChevronRight,
+  ChevronsDownUp,
+  ChevronsUpDown,
   CornerLeftUp,
   GripVertical,
   Pencil,
@@ -62,6 +71,24 @@ function flattenTree(nodes: TagNode[], depth = 0): FlatNode[] {
   return result;
 }
 
+function flattenVisible(
+  nodes: TagNode[],
+  collapsed: Set<string>,
+  depth = 0,
+): FlatNode[] {
+  const result: FlatNode[] = [];
+  for (const node of nodes) {
+    result.push({ node, depth });
+    if (node.children.length > 0 && !collapsed.has(node.fullPath)) {
+      result.push(...flattenVisible(node.children, collapsed, depth + 1));
+    }
+  }
+  return result;
+}
+
+const EDGE_PX = 64;
+const MAX_SCROLL_SPEED = 16;
+
 export function TagManagerModal({
   open,
   onOpenChange,
@@ -80,8 +107,93 @@ export function TagManagerModal({
   const [busyTag, setBusyTag] = useState<string | null>(null);
   const [draggingTag, setDraggingTag] = useState<string | null>(null);
   const [dropTarget, setDropTarget] = useState<string | null>(null); // tag fullPath or "__root__"
+  const [collapsedTags, setCollapsedTags] = useState<Set<string>>(
+    () => new Set(),
+  );
+
+  const listRef = useRef<HTMLDivElement>(null);
+  const autoScrollVelocityRef = useRef(0);
+  const autoScrollRafRef = useRef<number | null>(null);
+
+  const stopAutoScroll = () => {
+    autoScrollVelocityRef.current = 0;
+    if (autoScrollRafRef.current !== null) {
+      cancelAnimationFrame(autoScrollRafRef.current);
+      autoScrollRafRef.current = null;
+    }
+  };
+
+  useEffect(() => () => stopAutoScroll(), []);
+
+  const updateAutoScroll = (clientY: number) => {
+    const el = listRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+
+    let velocity = 0;
+    if (clientY < rect.top + EDGE_PX) {
+      const dist = rect.top + EDGE_PX - clientY;
+      velocity = -Math.max(
+        4,
+        Math.min(MAX_SCROLL_SPEED, (dist / EDGE_PX) * MAX_SCROLL_SPEED),
+      );
+    } else if (clientY > rect.bottom - EDGE_PX) {
+      const dist = clientY - (rect.bottom - EDGE_PX);
+      velocity = Math.max(
+        4,
+        Math.min(MAX_SCROLL_SPEED, (dist / EDGE_PX) * MAX_SCROLL_SPEED),
+      );
+    }
+
+    autoScrollVelocityRef.current = velocity;
+    if (velocity === 0) {
+      stopAutoScroll();
+      return;
+    }
+
+    if (autoScrollRafRef.current === null) {
+      const step = () => {
+        const scroller = listRef.current;
+        const v = autoScrollVelocityRef.current;
+        if (!scroller || v === 0) {
+          autoScrollRafRef.current = null;
+          return;
+        }
+        scroller.scrollTop += v;
+        autoScrollRafRef.current = requestAnimationFrame(step);
+      };
+      autoScrollRafRef.current = requestAnimationFrame(step);
+    }
+  };
 
   const flatNodes = useMemo(() => flattenTree(roots), [roots]);
+
+  const collapsiblePaths = useMemo(
+    () =>
+      flatNodes
+        .filter(({ node }) => node.children.length > 0)
+        .map(({ node }) => node.fullPath),
+    [flatNodes],
+  );
+
+  const allCollapsed =
+    collapsiblePaths.length > 0 &&
+    collapsiblePaths.every((p) => collapsedTags.has(p));
+
+  const toggleCollapse = (fullPath: string) => {
+    setCollapsedTags((prev) => {
+      const next = new Set(prev);
+      if (next.has(fullPath)) next.delete(fullPath);
+      else next.add(fullPath);
+      return next;
+    });
+  };
+
+  const toggleCollapseAll = () => {
+    setCollapsedTags(() =>
+      allCollapsed ? new Set() : new Set(collapsiblePaths),
+    );
+  };
 
   const nodeByPath = useMemo(() => {
     const map = new Map<string, TagNode>();
@@ -107,6 +219,7 @@ export function TagManagerModal({
     : false;
 
   const resetDrag = () => {
+    stopAutoScroll();
     setDraggingTag(null);
     setDropTarget(null);
   };
@@ -190,11 +303,11 @@ export function TagManagerModal({
 
   const visibleNodes = useMemo(() => {
     const needle = search.trim().toLocaleLowerCase();
-    if (!needle) return flatNodes;
+    if (!needle) return flattenVisible(roots, collapsedTags);
     return flatNodes.filter(({ node }) =>
       node.fullPath.toLocaleLowerCase().includes(needle),
     );
-  }, [flatNodes, search]);
+  }, [roots, collapsedTags, flatNodes, search]);
 
   const lowerExistingSet = useMemo(
     () => new Map(allTags.map((t) => [t.toLocaleLowerCase(), t])),
@@ -267,7 +380,15 @@ export function TagManagerModal({
       side="right"
       ariaLabel="Manage tags"
     >
-      <div className="flex h-full flex-col">
+      <div
+        className="flex h-full flex-col"
+        onDragOver={(e) => {
+          if (draggingTag) {
+            e.preventDefault();
+            updateAutoScroll(e.clientY);
+          }
+        }}
+      >
         {/* Header */}
         <header className="shrink-0 border-b border-border px-5 pb-4 pt-5">
           <div className="flex items-start justify-between gap-3">
@@ -293,38 +414,56 @@ export function TagManagerModal({
             </button>
           </div>
 
-          {/* Search input */}
-          <div className="relative mt-3">
-            <Search
-              aria-hidden="true"
-              className="pointer-events-none absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
-            />
-            <input
-              type="search"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Filter tags…"
-              aria-label="Filter tags"
-              className="h-9 w-full rounded-[3px] border border-white/10 bg-white/5 pl-9 pr-3 font-mono text-sm text-foreground outline-none transition-colors placeholder:text-muted-foreground/60 focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-ring/40"
-            />
+          {/* Search input + Collapse/Expand all */}
+          <div className="mt-3 flex items-center gap-2">
+            <div className="relative min-w-0 flex-1">
+              <Search
+                aria-hidden="true"
+                className="pointer-events-none absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
+              />
+              <input
+                type="search"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Filter tags…"
+                aria-label="Filter tags"
+                className="h-9 w-full rounded-[3px] border border-white/10 bg-white/5 pl-9 pr-3 font-mono text-sm text-foreground outline-none transition-colors placeholder:text-muted-foreground/60 focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-ring/40"
+              />
+            </div>
+            {collapsiblePaths.length > 0 ? (
+              <button
+                type="button"
+                onClick={toggleCollapseAll}
+                aria-label={allCollapsed ? "Expand all tags" : "Collapse all tags"}
+                title={allCollapsed ? "Expand all" : "Collapse all"}
+                className="grid size-9 shrink-0 place-items-center rounded-[3px] border border-white/10 bg-white/5 text-muted-foreground transition-colors hover:bg-white/10 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                {allCollapsed ? (
+                  <ChevronsUpDown aria-hidden="true" className="size-4" />
+                ) : (
+                  <ChevronsDownUp aria-hidden="true" className="size-4" />
+                )}
+              </button>
+            ) : null}
           </div>
         </header>
 
-        {/* Hierarchical tag list */}
-        <div className="flex-1 overflow-y-auto overscroll-contain px-4 py-3">
-          {draggingIsNested ? (
+        {/* Pinned un-nest drop zone — always reachable while dragging */}
+        {draggingIsNested ? (
+          <div className="shrink-0 border-b border-border px-4 py-2">
             <div
               onDragOver={(e) => {
                 e.preventDefault();
                 e.dataTransfer.dropEffect = "move";
                 if (dropTarget !== "__root__") setDropTarget("__root__");
+                updateAutoScroll(e.clientY);
               }}
               onDragLeave={() => {
                 if (dropTarget === "__root__") setDropTarget(null);
               }}
               onDrop={(e) => void handleDropToRoot(e)}
               className={
-                "mb-2 flex items-center justify-center gap-1.5 rounded-[3px] border border-dashed px-3 py-2 font-mono text-xs transition-colors " +
+                "flex items-center justify-center gap-1.5 rounded-[3px] border border-dashed px-3 py-2 font-mono text-xs transition-colors " +
                 (dropTarget === "__root__"
                   ? "border-primary bg-primary/15 text-foreground"
                   : "border-white/20 bg-white/[0.02] text-muted-foreground")
@@ -333,7 +472,14 @@ export function TagManagerModal({
               <CornerLeftUp aria-hidden="true" className="size-3.5" />
               Drop here to make top-level tag
             </div>
-          ) : null}
+          </div>
+        ) : null}
+
+        {/* Hierarchical tag list */}
+        <div
+          ref={listRef}
+          className="flex-1 overflow-y-auto overscroll-contain px-4 py-3"
+        >
 
           {visibleNodes.length === 0 ? (
             <p className="px-2 py-8 text-center font-mono text-xs text-muted-foreground">
@@ -528,6 +674,32 @@ export function TagManagerModal({
                               aria-hidden="true"
                               className="size-3.5 shrink-0 text-muted-foreground/60"
                             />
+                            {hasChildren && !search.trim() ? (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  toggleCollapse(node.fullPath);
+                                }}
+                                aria-expanded={!collapsedTags.has(node.fullPath)}
+                                aria-label={
+                                  collapsedTags.has(node.fullPath)
+                                    ? `Expand ${node.label}`
+                                    : `Collapse ${node.label}`
+                                }
+                                className="grid size-5 shrink-0 place-items-center rounded-[2px] text-muted-foreground transition-colors hover:bg-white/10 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                              >
+                                <ChevronRight
+                                  aria-hidden="true"
+                                  className={
+                                    "size-3.5 transition-transform duration-150 " +
+                                    (collapsedTags.has(node.fullPath)
+                                      ? ""
+                                      : "rotate-90")
+                                  }
+                                />
+                              </button>
+                            ) : null}
                             <span className="grid min-w-[26px] shrink-0 place-items-center rounded-[2px] bg-primary/90 px-1 py-0.5 font-mono text-[11px] tabular-nums text-primary-foreground">
                               {node.count}
                             </span>
