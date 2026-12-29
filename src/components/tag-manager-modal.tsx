@@ -1,13 +1,24 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import { Check, Pencil, Search, Trash2, X } from "lucide-react";
+import { useMemo, useState, type DragEvent } from "react";
+import {
+  Check,
+  CornerLeftUp,
+  GripVertical,
+  Pencil,
+  Search,
+  Trash2,
+  X,
+} from "lucide-react";
 import { Drawer } from "@/components/motion/drawer";
 import { Button } from "@/components/motion/button/base";
 import {
+  MAX_TAG_DEPTH,
   TAG_DELIMITER,
+  getTagLeaf,
   getTagParent,
   normalizeTag,
+  splitTag,
   type TagNode,
 } from "@/lib/tags";
 
@@ -29,6 +40,16 @@ type FlatNode = {
   node: TagNode;
   depth: number;
 };
+
+function getSubtreeHeight(node: TagNode): number {
+  if (node.children.length === 0) return 1;
+  let max = 0;
+  for (const child of node.children) {
+    const h = getSubtreeHeight(child);
+    if (h > max) max = h;
+  }
+  return 1 + max;
+}
 
 function flattenTree(nodes: TagNode[], depth = 0): FlatNode[] {
   const result: FlatNode[] = [];
@@ -57,8 +78,115 @@ export function TagManagerModal({
   const [confirmDeleteTag, setConfirmDeleteTag] = useState<string | null>(null);
   const [includeChildrenDelete, setIncludeChildrenDelete] = useState(true);
   const [busyTag, setBusyTag] = useState<string | null>(null);
+  const [draggingTag, setDraggingTag] = useState<string | null>(null);
+  const [dropTarget, setDropTarget] = useState<string | null>(null); // tag fullPath or "__root__"
 
   const flatNodes = useMemo(() => flattenTree(roots), [roots]);
+
+  const nodeByPath = useMemo(() => {
+    const map = new Map<string, TagNode>();
+    for (const { node } of flatNodes) {
+      map.set(node.fullPath, node);
+    }
+    return map;
+  }, [flatNodes]);
+
+  const canDropOn = (sourcePath: string, targetPath: string): boolean => {
+    if (sourcePath === targetPath) return false;
+    if (targetPath.startsWith(sourcePath + TAG_DELIMITER)) return false;
+    if (getTagParent(sourcePath) === targetPath) return false;
+    const sourceNode = nodeByPath.get(sourcePath);
+    if (!sourceNode) return false;
+    const targetDepth = splitTag(targetPath).length;
+    const subtreeHeight = getSubtreeHeight(sourceNode);
+    return targetDepth + subtreeHeight <= MAX_TAG_DEPTH;
+  };
+
+  const draggingIsNested = draggingTag
+    ? getTagParent(draggingTag) !== null
+    : false;
+
+  const resetDrag = () => {
+    setDraggingTag(null);
+    setDropTarget(null);
+  };
+
+  const handleDragStart = (
+    event: DragEvent<HTMLDivElement>,
+    fullPath: string,
+  ) => {
+    setDraggingTag(fullPath);
+    setDropTarget(null);
+    event.dataTransfer.effectAllowed = "move";
+    event.dataTransfer.setData("text/plain", fullPath);
+  };
+
+  const handleDragOverTarget = (
+    event: DragEvent<HTMLElement>,
+    targetPath: string,
+  ) => {
+    const source = draggingTag;
+    if (!source || !canDropOn(source, targetPath)) {
+      event.dataTransfer.dropEffect = "none";
+      return;
+    }
+    event.preventDefault();
+    event.dataTransfer.dropEffect = "move";
+    if (dropTarget !== targetPath) setDropTarget(targetPath);
+  };
+
+  const handleDropOnTarget = async (
+    event: DragEvent<HTMLElement>,
+    targetPath: string,
+  ) => {
+    event.preventDefault();
+    const source =
+      draggingTag || event.dataTransfer.getData("text/plain").trim();
+    resetDrag();
+    if (!source || !canDropOn(source, targetPath)) return;
+
+    const leaf = getTagLeaf(source);
+    const nextPath = normalizeTag(
+      `${targetPath}${TAG_DELIMITER}${leaf}`,
+      allTags,
+    );
+    if (!nextPath || nextPath === source) return;
+
+    const sourceNode = nodeByPath.get(source);
+    setBusyTag(source);
+    try {
+      await onRenameTag(
+        source,
+        nextPath,
+        Boolean(sourceNode && sourceNode.children.length > 0),
+      );
+    } finally {
+      setBusyTag(null);
+    }
+  };
+
+  const handleDropToRoot = async (event: DragEvent<HTMLElement>) => {
+    event.preventDefault();
+    const source =
+      draggingTag || event.dataTransfer.getData("text/plain").trim();
+    resetDrag();
+    if (!source || !getTagParent(source)) return;
+
+    const nextPath = normalizeTag(getTagLeaf(source), allTags);
+    if (!nextPath || nextPath === source) return;
+
+    const sourceNode = nodeByPath.get(source);
+    setBusyTag(source);
+    try {
+      await onRenameTag(
+        source,
+        nextPath,
+        Boolean(sourceNode && sourceNode.children.length > 0),
+      );
+    } finally {
+      setBusyTag(null);
+    }
+  };
 
   const visibleNodes = useMemo(() => {
     const needle = search.trim().toLocaleLowerCase();
@@ -127,6 +255,7 @@ export function TagManagerModal({
     if (!next) {
       cancelEdit();
       setConfirmDeleteTag(null);
+      resetDrag();
     }
     onOpenChange(next);
   };
@@ -147,7 +276,7 @@ export function TagManagerModal({
                 Manage tags
               </h2>
               <p className="mt-1 font-mono text-xs leading-[145%] text-muted-foreground">
-                Rename, merge, or nest tags using{" "}
+                Drag any tag onto another to nest it, or use{" "}
                 <code className="rounded bg-white/10 px-1 text-foreground">
                   /
                 </code>{" "}
@@ -183,6 +312,29 @@ export function TagManagerModal({
 
         {/* Hierarchical tag list */}
         <div className="flex-1 overflow-y-auto overscroll-contain px-4 py-3">
+          {draggingIsNested ? (
+            <div
+              onDragOver={(e) => {
+                e.preventDefault();
+                e.dataTransfer.dropEffect = "move";
+                if (dropTarget !== "__root__") setDropTarget("__root__");
+              }}
+              onDragLeave={() => {
+                if (dropTarget === "__root__") setDropTarget(null);
+              }}
+              onDrop={(e) => void handleDropToRoot(e)}
+              className={
+                "mb-2 flex items-center justify-center gap-1.5 rounded-[3px] border border-dashed px-3 py-2 font-mono text-xs transition-colors " +
+                (dropTarget === "__root__"
+                  ? "border-primary bg-primary/15 text-foreground"
+                  : "border-white/20 bg-white/[0.02] text-muted-foreground")
+              }
+            >
+              <CornerLeftUp aria-hidden="true" className="size-3.5" />
+              Drop here to make top-level tag
+            </div>
+          ) : null}
+
           {visibleNodes.length === 0 ? (
             <p className="px-2 py-8 text-center font-mono text-xs text-muted-foreground">
               {allTags.length === 0
@@ -219,13 +371,50 @@ export function TagManagerModal({
                   draftParent !== currentParent &&
                   !existingMatch;
 
+                const isDragging = draggingTag === node.fullPath;
+                const isDropTarget =
+                  dropTarget === node.fullPath &&
+                  draggingTag !== null &&
+                  canDropOn(draggingTag, node.fullPath);
+                const isDraggable = !isEditing && !isDeleting && !isBusy;
+
                 return (
                   <li
                     key={node.fullPath}
                     style={{ paddingLeft: `${Math.min(depth, 3) * 16}px` }}
                     className="rounded-[3px]"
                   >
-                    <div className="flex flex-col gap-2 rounded-[3px] border border-white/10 bg-white/[0.03] px-3 py-2 transition-colors hover:bg-white/[0.06]">
+                    <div
+                      draggable={isDraggable}
+                      onDragStart={(e) => {
+                        if (!isDraggable) {
+                          e.preventDefault();
+                          return;
+                        }
+                        handleDragStart(e, node.fullPath);
+                      }}
+                      onDragEnd={resetDrag}
+                      onDragOver={(e) =>
+                        handleDragOverTarget(e, node.fullPath)
+                      }
+                      onDragLeave={(e) => {
+                        if (
+                          !e.currentTarget.contains(e.relatedTarget as Node) &&
+                          dropTarget === node.fullPath
+                        ) {
+                          setDropTarget(null);
+                        }
+                      }}
+                      onDrop={(e) => void handleDropOnTarget(e, node.fullPath)}
+                      className={
+                        "flex flex-col gap-2 rounded-[3px] border px-3 py-2 transition-[color,background-color,border-color,opacity] " +
+                        (isDropTarget
+                          ? "border-primary bg-primary/15 ring-1 ring-primary/50"
+                          : "border-white/10 bg-white/[0.03] hover:bg-white/[0.06]") +
+                        (isDragging ? " opacity-40" : "") +
+                        (isDraggable ? " cursor-grab active:cursor-grabbing" : "")
+                      }
+                    >
                       {isEditing ? (
                         <form
                           onSubmit={(e) => {
@@ -335,6 +524,10 @@ export function TagManagerModal({
                       ) : (
                         <div className="flex items-center justify-between gap-2">
                           <div className="flex min-w-0 items-center gap-2">
+                            <GripVertical
+                              aria-hidden="true"
+                              className="size-3.5 shrink-0 text-muted-foreground/60"
+                            />
                             <span className="grid min-w-[26px] shrink-0 place-items-center rounded-[2px] bg-primary/90 px-1 py-0.5 font-mono text-[11px] tabular-nums text-primary-foreground">
                               {node.count}
                             </span>
@@ -342,7 +535,11 @@ export function TagManagerModal({
                               <div className="truncate font-mono text-sm text-foreground">
                                 {node.label}
                               </div>
-                              {hasChildren && directCount !== node.count ? (
+                              {isDropTarget ? (
+                                <div className="font-mono text-[10px] font-medium text-preppy-rose">
+                                  Drop to nest inside {node.label}
+                                </div>
+                              ) : hasChildren && directCount !== node.count ? (
                                 <div className="font-mono text-[10px] text-muted-foreground">
                                   {directCount} direct · {node.count} total
                                 </div>
@@ -388,9 +585,8 @@ export function TagManagerModal({
         <footer className="shrink-0 border-t border-border px-5 py-3.5">
           <div className="flex items-center justify-between gap-3">
             <p className="font-mono text-[11px] leading-relaxed text-muted-foreground">
-              Tip: Group flat tags fast — rename{" "}
-              <span className="text-foreground">AiTokens</span> →{" "}
-              <span className="text-foreground">AI/Tokens</span>.
+              Tip: Drag sub-tags onto a main tag to nest them, or drag back to
+              the top to un-nest.
             </p>
             <Button
               type="button"
